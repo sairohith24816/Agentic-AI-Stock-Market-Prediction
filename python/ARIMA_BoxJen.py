@@ -2,25 +2,29 @@ import pymongo
 from statsmodels.tsa.arima.model import ARIMA
 from datetime import datetime, timedelta
 import calendar
-import pmdarima as pm
+# import pmdarima as pm  # Commented out due to NumPy compatibility issues
 import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.metrics import mean_squared_error
+from sklearn.linear_model import LinearRegression
 import warnings
 import numpy as np
-from statsmodels.graphics.tsaplots import plot_acf
+from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
 from statsmodels.tools.sm_exceptions import ConvergenceWarning
+from statsmodels.tsa.stattools import adfuller
 
 # Connect to MongoDB
 client = pymongo.MongoClient("mongodb://localhost:27017/")
 db = client["stocks"]
 
 
-def generate_predictions(stock_data):
+def generate_predictions(stock_data, ticker):
     # Create DataFrame from stock_data
-    print(f"Processing {stock_data[0]['ticker']}...")
+    print(f"Processing {ticker}...")
     
-    stock_df = pd.DataFrame(stock_data, columns=['index', 'close'])
+    # Convert MongoDB documents to DataFrame
+    stock_df = pd.DataFrame(stock_data)
+    stock_df = stock_df[['index', 'close']]  # Select relevant columns
     stock_df['index'] = pd.to_datetime(stock_df['index'])
     stock_df.set_index('index', inplace=True)
     stock_df.dropna(inplace=True)
@@ -29,38 +33,27 @@ def generate_predictions(stock_data):
     train=stock_df[:train_size]
     train_resampled = train.resample('D').mean()
     train_filled = train_resampled.interpolate(method='linear')
-    #print(train_filled)
     test = stock_df.iloc[-(len(stock_data)-train_size+1):]
 
-    model = pm.auto_arima(train_filled['close'], 
-                      m=7,                    # frequency of series                      
-                      seasonal=True,           # TRUE if seasonal series
-                      d=1,                     # let model determine 'd'
-                      test='adf',              # use adftest to find optimal 'd'
-                      start_p=0, start_q=0,    # minimum p and q
-                      max_p=2, max_q=2,        # maximum p and q
-                      D=1,                     # let model determine 'D'
-                      trace=True,
-                      start_P=0,start_Q=0,
-                      max_P=2,max_Q=2,
-                      error_action='ignore',  
-                      suppress_warnings=True, 
-                      stepwise=True)
-    
-    p=model.order[0]
-    d=model.order[1]
-    q=model.order[2]
-    P=model.seasonal_order[0]
-    D=model.seasonal_order[1]
-    Q=model.seasonal_order[2]
-    m=model.seasonal_order[3]
-    
-    model = ARIMA(train_filled['close'], order=(p, d, q), freq='D', seasonal_order=(P, D, Q, m))
-    
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", ConvergenceWarning)
-
-    pred = model.fit().forecast(steps=test.shape[0])
+    # Simple ARIMA model approach (without auto_arima due to compatibility issues)
+    # Using a basic ARIMA(1,1,1) model for simplicity
+    try:
+        model = ARIMA(train_filled['close'], order=(1, 1, 1))
+        model_fit = model.fit()
+        
+        # Make predictions
+        pred = model_fit.forecast(steps=test.shape[0])
+        
+    except Exception as e:
+        print(f"ARIMA fitting failed for {ticker}: {e}")
+        # Fallback to simple linear trend if ARIMA fails
+        X = np.arange(len(train_filled)).reshape(-1, 1)
+        y = train_filled['close'].values
+        lr_model = LinearRegression().fit(X, y)
+        
+        # Predict for test period
+        X_test = np.arange(len(train_filled), len(train_filled) + test.shape[0]).reshape(-1, 1)
+        pred = lr_model.predict(X_test)
     actual_prices=stock_df.close[-len(pred):]
     
     mse = mean_squared_error(actual_prices, pred)
@@ -71,7 +64,7 @@ def generate_predictions(stock_data):
         pred_doc = {
             'index': date.strftime("%Y-%m-%d"),  # Convert datetime to string
             'close': close_pred,
-            'ticker': stock_data[0]['ticker'],
+            'ticker': ticker,
             'MSE':mse
         }
         pred_documents.append(pred_doc)
@@ -91,7 +84,7 @@ for collection_name in db.list_collection_names():
 
        if len(stock_data) < 50:
         continue  # Skip to the next collection
-       pred_docs=generate_predictions(stock_data)
+       pred_docs=generate_predictions(stock_data, collection_name)
        pred_collection_name = f"{collection_name}_ARIMA_predicted"
        pred_collection = db[pred_collection_name]
        pred_collection.delete_many({})

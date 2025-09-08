@@ -60,7 +60,7 @@ def ad_fuller_test(ts):
 
 
 
-def generate_predictions(train_filled,test,ticker,params):
+def generate_predictions(train_filled, test, ticker, params):
     
     p=params['order'][0]
     d=params['order'][1]
@@ -77,12 +77,19 @@ def generate_predictions(train_filled,test,ticker,params):
         warnings.simplefilter("ignore", ConvergenceWarning)
 
     pred = model.fit().forecast(steps=test.shape[0])
+    
+    # Calculate MSE for model evaluation
+    from sklearn.metrics import mean_squared_error
+    actual_prices = test['close'].values
+    mse = mean_squared_error(actual_prices, pred)
+    
     pred_documents = []
     for date, close_pred in zip(test.index, pred):
         pred_doc = {
             'index': date.strftime("%Y-%m-%d"),  # Convert datetime to string
             'close': close_pred,
-            'ticker': ticker
+            'ticker': ticker,
+            'MSE': mse
         }
         pred_documents.append(pred_doc)
     return pred_documents    
@@ -155,19 +162,26 @@ def auto_arima(param_max=1, series=pd.Series(), seasonal_param_max=1, m=7, verbo
 
 if __name__ == '__main__':
     for collection_name in db.list_collection_names():
-       if collection_name != "BAJAJELEC.NS":
+       # Remove the restriction to process all stocks
+       # if collection_name != "BAJAJELEC.NS":
+       #     continue
+       
+       # Skip prediction collections to only process original stock data
+       if "_predicted" in collection_name or "_LSTM_predicted" in collection_name or "_GCN_predicted" in collection_name or "_ARIMA_predicted" in collection_name:
            continue
        
        collection = db[collection_name]
        current_date = datetime.now()
-       start_date = current_date - timedelta(days=400)
+       start_date = current_date - timedelta(days=700)  # Increased data range for better model training
        query = {'index': {'$gte': start_date}}
        stock_data = list(collection.find(query))
        
        if len(stock_data) < 50:
         continue  # Skip to the next collection
        
-       stock_df = pd.DataFrame(stock_data, columns=['index', 'close'])
+       # Convert MongoDB documents to DataFrame
+       stock_df = pd.DataFrame(stock_data)
+       stock_df = stock_df[['index', 'close']]  # Select relevant columns
        stock_df['index'] = pd.to_datetime(stock_df['index'])
        stock_df.set_index('index', inplace=True)
        stock_df.dropna(inplace=True)
@@ -195,12 +209,12 @@ if __name__ == '__main__':
        # cross validate 
        
        #Here log series is passed to get the parameters
-       print(f"Processing {stock_data[0]['ticker']}...")
+       print(f"Processing {collection_name}...")
        best_model, all_models = auto_arima(series=new_df.log_series)
        #best_model, all_models = auto_arima(series=new_df.close)
        
        params = best_model['params']
-       pred_docs=generate_predictions(train_filled,test,stock_data[0]['ticker'],params)
+       pred_docs=generate_predictions(train_filled, test, collection_name, params)
        
        pred_collection_name = f"{collection_name}_predicted_BoxJen"
        pred_collection = db[pred_collection_name]

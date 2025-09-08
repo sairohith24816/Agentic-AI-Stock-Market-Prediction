@@ -60,11 +60,13 @@ def train_model_with_steps(data,step):
     mse = model.evaluate(X_test, y_test, verbose=0)
     return mse
 
-def generate_predictions(stock_data):
+def generate_predictions(stock_data, ticker):
     # Create DataFrame from stock_data
-    print(f"Processing {stock_data[0]['ticker']}...")
+    print(f"Processing {ticker}...")
     
-    stock_df = pd.DataFrame(stock_data, columns=['index', 'open','high','low','close','volume'])
+    # Convert MongoDB documents to DataFrame
+    stock_df = pd.DataFrame(stock_data)
+    stock_df = stock_df[['index', 'open', 'high', 'low', 'close', 'volume']]  # Select relevant columns
     stock_df['index'] = pd.to_datetime(stock_df['index'])
     stock_df.set_index('index', inplace=True)
     stock_df.dropna(inplace=True)
@@ -127,7 +129,7 @@ def generate_predictions(stock_data):
         pred_doc = {
             'index': test_dates[i].strftime("%Y-%m-%d"),
             'close': float(y_pred[i]),
-            'ticker': stock_data[0]['ticker'],
+            'ticker': ticker,
             'MSE':mse
         }
         pred_documents.append(pred_doc)
@@ -155,7 +157,7 @@ for collection_name in db.list_collection_names():
     stock_data = list(collection.find(query))
     if len(stock_data) < 50:
      continue  # Skip to the next collection
-    pred_docs=generate_predictions(stock_data)
+    pred_docs=generate_predictions(stock_data, collection_name)
     pred_collection_name = f"{collection_name}_LSTM_predicted"
     pred_collection = db[pred_collection_name]
     pred_collection.delete_many({})

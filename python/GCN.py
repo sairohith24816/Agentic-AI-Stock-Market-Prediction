@@ -47,9 +47,12 @@ def predict(model, adj, features):
         output = model(features, adj)
     return output
 
-def generate_predictions(stock_data):
-    print(f"Processing {stock_data[0]['ticker']}...")
-    stock_df = pd.DataFrame(stock_data, columns=['index', 'open', 'high', 'low', 'close', 'volume'])
+def generate_predictions(stock_data, ticker):
+    print(f"Processing {ticker}...")
+    
+    # Convert MongoDB documents to DataFrame
+    stock_df = pd.DataFrame(stock_data)
+    stock_df = stock_df[['index', 'open', 'high', 'low', 'close', 'volume']]  # Select relevant columns
     stock_df['index'] = pd.to_datetime(stock_df['index'])
     stock_df.set_index('index', inplace=True)
     stock_df.dropna(inplace=True)
@@ -88,7 +91,7 @@ def generate_predictions(stock_data):
     mse = mean_squared_error(actual_prices, predicted_test)
     print("MSE:", mse)
 
-    pred_documents = [{'index': date.strftime("%Y-%m-%d"), 'close': float(pred), 'ticker': stock_data[0]['ticker'], 'MSE': mse}
+    pred_documents = [{'index': date.strftime("%Y-%m-%d"), 'close': float(pred), 'ticker': ticker, 'MSE': mse}
                       for date, pred in zip(test_dates, predicted_test)]
 
     return pred_documents
@@ -113,7 +116,7 @@ for collection_name in db.list_collection_names():
     if len(stock_data) < 50:
         continue
 
-    pred_docs = generate_predictions(stock_data)
+    pred_docs = generate_predictions(stock_data, collection_name)
     pred_collection_name = f"{collection_name}_GCN_predicted"
     pred_collection = db[pred_collection_name]
     pred_collection.delete_many({})
