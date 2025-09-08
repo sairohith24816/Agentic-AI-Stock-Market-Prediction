@@ -1,43 +1,88 @@
-from datetime import datetime, timedelta
+from datetime import datetime
+import os
 import pandas as pd
 from pymongo import MongoClient
-from yahoo_fin.stock_info import get_data
 import yfinance as yf
 
-# Connect to MongoDB
-client = MongoClient('mongodb://localhost:27017/')
+# Connect to MongoDB (local)
+client = MongoClient('mongodb://127.0.0.1:27017/')
 db = client['stocks']
 
-# Function to fetch stock data and store in MongoDB
+
 def fetch_and_store_stocks(stock_names):
+    """Fetch historical data for a list of stock symbols (no suffix) and store into MongoDB.
+
+    Each symbol is fetched as SYMBOL.NS and stored in a collection named SYMBOL.NS.
+    """
     today = datetime.today()
-    end_d = today.strftime('%m/%d/%Y')
 
-    # Loop through each stock name and fetch historical data
     for stock_name in stock_names:
+        stock_name = str(stock_name).strip()
+        if not stock_name:
+            continue
+
         try:
-            historical_data=get_data(stock_name+".NS", start_date = '01/01/2018', end_date=end_d , index_as_date = True, interval = '1d')
-            stock = yf.Ticker(stock_name+".NS")
-            sector = stock.info['sector']
-            
-            if not historical_data.empty:
+            # Download historical data using yfinance (explicit auto_adjust to avoid FutureWarning)
+            hist = yf.download(
+                f"{stock_name}.NS",
+                start="2018-01-01",
+                end=today.strftime('%Y-%m-%d'),
+                progress=False,
+                auto_adjust=False   #change to True if you want adjusted prices
+            )
 
-                collection_name = stock_name+".NS"  # Use the stock symbol as the collection name
-                historical_data.reset_index(inplace=True)
-                # Add sector information to each document
-                historical_data['sector'] = sector
-                
-                historical_data_dict = historical_data.to_dict(orient='records')
-                db[collection_name].insert_many(historical_data_dict)
+            # Defensive: hist can be a DataFrame or empty
+            if hist is None or hist.empty:
+                print(f"No historical data for {stock_name}, skipping.")
+                continue
 
-                print(f"Data for {stock_name} stored successfully.")
-                
-        except Exception as e:
-            print(f"Stock not Registered {stock_name}: {e}")
+            # Safe attempt to fetch sector info
+            try:
+                ticker = yf.Ticker(f"{stock_name}.NS")
+                info = getattr(ticker, 'info', {}) or {}
+                sector = info.get('sector') if isinstance(info, dict) else None
+            except Exception:
+                sector = None
+
+            collection_name = f"{stock_name}.NS"
+            hist = hist.reset_index()
+
+            # Flatten MultiIndex columns (yfinance can return columns like ('Close','TICKER'))
+            if isinstance(hist.columns, pd.MultiIndex):
+                hist.columns = [col[0] if isinstance(col, tuple) else col for col in hist.columns]
+
+            # Keep only required columns
+            hist = hist[['Date', 'Open', 'High', 'Low', 'Close', 'Volume']].copy()
+
+            # Rename Date → index
+            hist.rename(columns={'Date': 'index'}, inplace=True)
+
+            # Add sector column
+            hist['sector'] = sector
+
+            # Reorder columns
+            hist = hist[['index', 'Open', 'High', 'Low', 'Close', 'Volume', 'sector']]
+
+            # Convert datetime to string for MongoDB
+            hist['index'] = hist['index'].dt.strftime('%Y-%m-%d')
+
+            records = hist.to_dict(orient='records')
+
+            if records:
+                db[collection_name].insert_many(records)
+                print(f"Data for {stock_name} stored successfully. ({len(records)} records)")
+
+        except Exception as exc:
+            print(f"Stock not Registered {stock_name}: {exc}")
+
 
 if __name__ == "__main__":
-    excel_path = "C:\\Users\\sushi\\Downloads\\BTPINIT\\python\\MCAP31122023.xlsx"
+    excel_path = os.path.join(os.path.dirname(__file__), "MCAP31122023.xlsx")
+    if not os.path.exists(excel_path):
+        print(f"Excel file not found at {excel_path}. Please place MCAP31122023.xlsx in the python folder.")
+        raise SystemExit(1)
+
     df = pd.read_excel(excel_path)
     # Read stock names from the Excel file
-    stock_names = df['Symbol'].tolist()
+    stock_names = df['Symbol'].dropna().astype(str).tolist()[:10]
     fetch_and_store_stocks(stock_names)
