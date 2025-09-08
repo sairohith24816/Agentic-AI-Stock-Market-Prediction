@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 8080;
 app.use(bodyParser.json());
 
 app.get("/", (req, res) => {
-  res.send("Hello World!");
+  res.send("Welcome to the Agentic AI Stock Market Prediction API!");
 });
 
 app.get("/get-names/:name", getStock.getNames);
