@@ -1,12 +1,27 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createChart } from "lightweight-charts";
+import Legend from "./Legend";
 
 const SeriesChart = ({ selectedName, selectedInterval }) => {
   const chartContainerRef = useRef();
+  const chartRef = useRef(null);
   const [seriesdata, setSeriesData] = useState([]);
   const [lineData, setLineData] = useState([]);
   const [lineDataLSTM, setLineDataLSTM] = useState([]);
   const [lineDataGCN, setLineDataGCN] = useState([]);
+  const [lineDataBoxJenkins, setLineDataBoxJenkins] = useState([]);
+  
+  // Visibility state for each line series
+  const [visibilityState, setVisibilityState] = useState({
+    stockprice: true,
+    arima: true,
+    lstm: true,
+    gcn: true,
+    boxjenkins: true
+  });
+
+  // Store series references
+  const seriesRefs = useRef({});
 
   const chartOptions = {
     layout: {
@@ -36,6 +51,9 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
 
         const lineResponseGCN = await fetch(`http://localhost:8080/get-prediction-GCN/${stockName}`);
         const lineRawDataLGCN = await lineResponseGCN.json();
+
+        const lineResponseBoxJenkins = await fetch(`http://localhost:8080/get-prediction-BoxJenkins/${stockName}`);
+        const lineRawDataBoxJenkins = await lineResponseBoxJenkins.json();
         
         if (Array.isArray(rawData)) {
           const transformedData = rawData.map((item) => {
@@ -79,6 +97,16 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
             console.error("Invalid data structure received for line data:", lineRawData);
           }
 
+          if (Array.isArray(lineRawDataBoxJenkins)) {
+            const transformedLineData = lineRawDataBoxJenkins.map((item) => ({
+              time: new Date(item.index).toISOString().split("T")[0],
+              value: typeof item.close === "number" ? item.close : 0
+            }));
+            setLineDataBoxJenkins(transformedLineData);
+          } else {
+            console.error("Invalid data structure received for Box-Jenkins data:", lineRawDataBoxJenkins);
+          }
+
 
 
         } else {
@@ -93,18 +121,30 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
 
   useEffect(() => {
     const chart = createChart(chartContainerRef.current, chartOptions);
+    chartRef.current = chart;
 
-    const lineSeries = chart.addLineSeries({ color: "green", lineWidth: 2 });
-    lineSeries.setData(seriesdata);
+    // Create all series and store references
+    const stockPriceSeries = chart.addLineSeries({ color: "green", lineWidth: 2 });
+    const arimaSeries = chart.addLineSeries({ color: 'orange', lineWidth: 3 });
+    const lstmSeries = chart.addLineSeries({ color: 'blue', lineWidth: 3 });
+    const gcnSeries = chart.addLineSeries({ color: 'brown', lineWidth: 3 });
+    const boxjenkinsSeries = chart.addLineSeries({ color: 'purple', lineWidth: 3 });
 
-    const lineSeries_pred = chart.addLineSeries({ color: 'orange', lineWidth: 3 });
-    lineSeries_pred.setData(lineData);
+    // Store series references
+    seriesRefs.current = {
+      stockprice: stockPriceSeries,
+      arima: arimaSeries,
+      lstm: lstmSeries,
+      gcn: gcnSeries,
+      boxjenkins: boxjenkinsSeries
+    };
 
-    const lineSeries_pred_LSTM = chart.addLineSeries({ color: 'blue', lineWidth: 3 });
-    lineSeries_pred_LSTM.setData(lineDataLSTM);
-
-    const lineSeries_pred_GCN = chart.addLineSeries({ color: 'brown', lineWidth: 3 });
-    lineSeries_pred_GCN.setData(lineDataGCN);
+    // Set data for each series
+    stockPriceSeries.setData(seriesdata);
+    arimaSeries.setData(lineData);
+    lstmSeries.setData(lineDataLSTM);
+    gcnSeries.setData(lineDataGCN);
+    boxjenkinsSeries.setData(lineDataBoxJenkins);
 
     chart.timeScale().fitContent();
 
@@ -118,9 +158,39 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
       window.removeEventListener("resize", handleResize);
       chart.remove();
     };
-  }, [seriesdata, lineData,lineDataLSTM,lineDataGCN]);
+  }, [seriesdata, lineData, lineDataLSTM, lineDataGCN, lineDataBoxJenkins]);
 
-  return <div ref={chartContainerRef} />;
+  // Handle visibility changes
+  useEffect(() => {
+    if (!chartRef.current || !seriesRefs.current) return;
+
+    Object.keys(visibilityState).forEach(key => {
+      const series = seriesRefs.current[key];
+      if (series) {
+        series.applyOptions({
+          visible: visibilityState[key]
+        });
+      }
+    });
+  }, [visibilityState]);
+
+  const handleToggleVisibility = (key, isVisible) => {
+    setVisibilityState(prev => ({
+      ...prev,
+      [key]: isVisible
+    }));
+  };
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <Legend 
+        chartType="linechart" 
+        visibilityState={visibilityState}
+        onToggleVisibility={handleToggleVisibility}
+      />
+      <div ref={chartContainerRef} />
+    </div>
+  );
 };
 
 export default SeriesChart;
