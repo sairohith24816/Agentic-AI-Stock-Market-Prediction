@@ -22,21 +22,14 @@ def fetch_and_store_stocks(stock_names):
             continue
 
         try:
-            # Download historical data using yfinance (explicit auto_adjust to avoid FutureWarning)
-            hist = yf.download(
-                f"{stock_name}.NS",
-                start="2018-01-01",
-                end=today.strftime('%Y-%m-%d'),
-                progress=False,
-                auto_adjust=False   #change to True if you want adjusted prices
-            )
+            # Download historical data using yfinance
+            hist = yf.download(f"{stock_name}.NS", start="2018-01-01", end=today.strftime('%Y-%m-%d'), progress=False)
 
-            # Defensive: hist can be a DataFrame or empty
             if hist is None or hist.empty:
                 print(f"No historical data for {stock_name}, skipping.")
                 continue
 
-            # Safe attempt to fetch sector info
+            # Sector info
             try:
                 ticker = yf.Ticker(f"{stock_name}.NS")
                 info = getattr(ticker, 'info', {}) or {}
@@ -47,24 +40,19 @@ def fetch_and_store_stocks(stock_names):
             collection_name = f"{stock_name}.NS"
             hist = hist.reset_index()
 
-            # Flatten MultiIndex columns (yfinance can return columns like ('Close','TICKER'))
+            # Flatten MultiIndex if needed
             if isinstance(hist.columns, pd.MultiIndex):
                 hist.columns = [col[0] if isinstance(col, tuple) else col for col in hist.columns]
 
             # Keep only required columns
             hist = hist[['Date', 'Open', 'High', 'Low', 'Close', 'Volume']].copy()
-
-            # Rename Date → index
-            hist.rename(columns={'Date': 'index'}, inplace=True)
+            hist.rename(columns={'Date': 'index', 'Volume': 'volume', 'Close': 'close', 'Open': 'open', 'High': 'high', 'Low': 'low'}, inplace=True)
 
             # Add sector column
             hist['sector'] = sector
 
-            # Reorder columns
-            hist = hist[['index', 'Open', 'High', 'Low', 'Close', 'Volume', 'sector']]
-
-            # Convert datetime to string for MongoDB
-            hist['index'] = hist['index'].dt.strftime('%Y-%m-%d')
+            # Ensure order of columns
+            hist = hist[['index', 'open', 'high', 'low', 'close', 'volume', 'sector']]
 
             records = hist.to_dict(orient='records')
 
@@ -83,6 +71,5 @@ if __name__ == "__main__":
         raise SystemExit(1)
 
     df = pd.read_excel(excel_path)
-    # Read stock names from the Excel file
     stock_names = df['Symbol'].dropna().astype(str).tolist()[:10]
     fetch_and_store_stocks(stock_names)
