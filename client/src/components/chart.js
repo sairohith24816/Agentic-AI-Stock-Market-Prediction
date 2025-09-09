@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createChart } from "lightweight-charts";
-import Legend from "./Legend";
 
-const CandlestickChart = ({ selectedName, selectedInterval }) => {
+const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onToggleVisibility }) => {
   const chartContainerRef = useRef();
   const chartRef = useRef(null);
   const [candlestickData, setCandlestickData] = useState([]);
@@ -10,14 +9,6 @@ const CandlestickChart = ({ selectedName, selectedInterval }) => {
   const [lineDataLSTM, setLineDataLSTM] = useState([]);
   const [lineDataGCN, setLineDataGCN] = useState([]);
   const [lineDataBoxJenkins, setLineDataBoxJenkins] = useState([]);
-
-  // Visibility state for each line series (no stockprice for candlestick chart)
-  const [visibilityState, setVisibilityState] = useState({
-    arima: true,
-    lstm: true,
-    gcn: true,
-    boxjenkins: true
-  });
 
   // Store series references
   const seriesRefs = useRef({});
@@ -256,20 +247,8 @@ const CandlestickChart = ({ selectedName, selectedInterval }) => {
     });
   }, [visibilityState]);
 
-  const handleToggleVisibility = (key, isVisible) => {
-    setVisibilityState(prev => ({
-      ...prev,
-      [key]: isVisible
-    }));
-  };
-
   return (
-    <div style={{ position: 'relative' }}>
-      <Legend 
-        chartType="candlestick" 
-        visibilityState={visibilityState}
-        onToggleVisibility={handleToggleVisibility}
-      />
+    <div>
       <div ref={chartContainerRef} />
     </div>
   );

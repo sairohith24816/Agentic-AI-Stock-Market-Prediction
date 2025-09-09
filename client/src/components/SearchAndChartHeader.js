@@ -3,6 +3,7 @@ import CandlestickChart from "./chart";
 import SeriesChart from "./SeriesChart";
 import myimage from "../images/logodark.svg";
 import SidePanel from "./SidePanel";
+import Legend from "./Legend";
 
 const SearchAndChartHeader = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -18,6 +19,21 @@ const SearchAndChartHeader = () => {
     setIsSidePanelOpen(!isSidePanelOpen);
   };
   const [chartType, setchartType] = useState("candlesticks");
+
+  // Legend visibility state
+  const [visibilityState, setVisibilityState] = useState({
+    arima: true,
+    lstm: true,
+    gcn: true,
+    boxjenkins: true
+  });
+
+  const handleToggleVisibility = (key, isVisible) => {
+    setVisibilityState(prev => ({
+      ...prev,
+      [key]: isVisible
+    }));
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -174,6 +190,16 @@ const SearchAndChartHeader = () => {
             <option value="linechart">LineChart</option>
           </select>
         </div>
+
+        {/* Legend in Header */}
+        <div style={{ marginLeft: '20px' }}>
+          <Legend 
+            chartType={chartType} 
+            visibilityState={visibilityState}
+            onToggleVisibility={handleToggleVisibility}
+            isInHeader={true}
+          />
+        </div>
       </div>
 
   <div className="stock-name"  style={{ fontWeight: 'bold', marginLeft: '10px' }}>{selectedName}</div>
@@ -183,11 +209,15 @@ const SearchAndChartHeader = () => {
       <CandlestickChart
         selectedName={selectedName}
         selectedInterval={selectedInterval}
+        visibilityState={visibilityState}
+        onToggleVisibility={handleToggleVisibility}
       />
     ) : (
       <SeriesChart
         selectedName={selectedName}
         selectedInterval={selectedInterval}
+        visibilityState={visibilityState}
+        onToggleVisibility={handleToggleVisibility}
       />
     )}
   </div>

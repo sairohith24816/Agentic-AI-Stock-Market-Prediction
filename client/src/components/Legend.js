@@ -3,7 +3,8 @@ import React from 'react';
 const Legend = ({ 
   chartType = 'candlestick', 
   visibilityState = {}, 
-  onToggleVisibility = () => {} 
+  onToggleVisibility = () => {},
+  isInHeader = false
 }) => {
   const basePredictionItems = [
     { key: 'arima', color: 'orange', label: 'ARIMA Predictions', dotSize: '12px' },
@@ -12,46 +13,79 @@ const Legend = ({
     { key: 'boxjenkins', color: 'purple', label: 'Box-Jenkins Predictions', dotSize: '12px' }
   ];
 
-  // Add stock price line for line chart
-  const legendItems = chartType === 'linechart' 
-    ? [{ key: 'stockprice', color: 'green', label: 'Stock Price', dotSize: '12px' }, ...basePredictionItems]
-    : basePredictionItems;
+  // Use the same legend items for both chart types (no stock price toggle)
+  const legendItems = basePredictionItems;
 
   const handleToggle = (key) => {
     onToggleVisibility(key, !visibilityState[key]);
   };
 
+  const containerStyle = isInHeader ? {
+    display: 'flex',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    border: '1px solid #ccc',
+    borderRadius: '6px',
+    padding: '8px 12px',
+    fontSize: '12px',
+    fontFamily: 'Arial, sans-serif',
+    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
+    minWidth: 'auto'
+  } : {
+    position: 'absolute',
+    top: '10px',
+    right: '10px',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    border: '1px solid #ccc',
+    borderRadius: '6px',
+    padding: '12px',
+    fontSize: '12px',
+    fontFamily: 'Arial, sans-serif',
+    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
+    zIndex: 1000,
+    minWidth: '200px'
+  };
+
+  const titleStyle = isInHeader ? {
+    fontWeight: 'bold',
+    marginRight: '12px',
+    fontSize: '13px'
+  } : {
+    fontWeight: 'bold',
+    marginBottom: '8px',
+    fontSize: '13px'
+  };
+
+  const itemStyle = isInHeader ? {
+    display: 'flex',
+    alignItems: 'center',
+    marginRight: '12px',
+    cursor: 'pointer',
+    padding: '2px 4px',
+    borderRadius: '3px',
+    transition: 'background-color 0.2s'
+  } : {
+    display: 'flex',
+    alignItems: 'center',
+    marginBottom: '6px',
+    cursor: 'pointer',
+    padding: '2px',
+    borderRadius: '3px',
+    transition: 'background-color 0.2s'
+  };
+
   return (
-    <div 
-      style={{
-        position: 'absolute',
-        top: '10px',
-        right: '10px',
-        backgroundColor: 'rgba(255, 255, 255, 0.95)',
-        border: '1px solid #ccc',
-        borderRadius: '6px',
-        padding: '12px',
-        fontSize: '12px',
-        fontFamily: 'Arial, sans-serif',
-        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
-        zIndex: 1000,
-        minWidth: '200px'
-      }}
-    >
-      <div style={{ fontWeight: 'bold', marginBottom: '8px', fontSize: '13px' }}>
-        {chartType === 'linechart' ? 'Price & Predictions' : 'Prediction Models'}
+    <div style={containerStyle}>
+      <div style={titleStyle}>
+        Prediction Models
       </div>
       {legendItems.map((item, index) => (
         <div 
           key={index}
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            marginBottom: index === legendItems.length - 1 ? '0' : '6px',
-            cursor: 'pointer',
-            padding: '2px',
-            borderRadius: '3px',
-            transition: 'background-color 0.2s'
+            ...itemStyle,
+            marginBottom: isInHeader ? '0' : (index === legendItems.length - 1 ? '0' : '6px'),
+            marginRight: isInHeader ? (index === legendItems.length - 1 ? '0' : '12px') : '0'
           }}
           onClick={() => handleToggle(item.key)}
           onMouseEnter={(e) => e.target.style.backgroundColor = 'rgba(0, 0, 0, 0.05)'}

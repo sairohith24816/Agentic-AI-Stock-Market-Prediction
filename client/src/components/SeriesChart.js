@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createChart } from "lightweight-charts";
-import Legend from "./Legend";
 
-const SeriesChart = ({ selectedName, selectedInterval }) => {
+const SeriesChart = ({ selectedName, selectedInterval, visibilityState, onToggleVisibility }) => {
   const chartContainerRef = useRef();
   const chartRef = useRef(null);
   const [seriesdata, setSeriesData] = useState([]);
@@ -11,15 +10,6 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
   const [lineDataGCN, setLineDataGCN] = useState([]);
   const [lineDataBoxJenkins, setLineDataBoxJenkins] = useState([]);
   
-  // Visibility state for each line series
-  const [visibilityState, setVisibilityState] = useState({
-    stockprice: true,
-    arima: true,
-    lstm: true,
-    gcn: true,
-    boxjenkins: true
-  });
-
   // Store series references
   const seriesRefs = useRef({});
 
@@ -130,9 +120,8 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
     const gcnSeries = chart.addLineSeries({ color: 'brown', lineWidth: 3 });
     const boxjenkinsSeries = chart.addLineSeries({ color: 'purple', lineWidth: 3 });
 
-    // Store series references
+    // Store series references (only for prediction lines, not stock price)
     seriesRefs.current = {
-      stockprice: stockPriceSeries,
       arima: arimaSeries,
       lstm: lstmSeries,
       gcn: gcnSeries,
@@ -174,20 +163,8 @@ const SeriesChart = ({ selectedName, selectedInterval }) => {
     });
   }, [visibilityState]);
 
-  const handleToggleVisibility = (key, isVisible) => {
-    setVisibilityState(prev => ({
-      ...prev,
-      [key]: isVisible
-    }));
-  };
-
   return (
-    <div style={{ position: 'relative' }}>
-      <Legend 
-        chartType="linechart" 
-        visibilityState={visibilityState}
-        onToggleVisibility={handleToggleVisibility}
-      />
+    <div>
       <div ref={chartContainerRef} />
     </div>
   );
