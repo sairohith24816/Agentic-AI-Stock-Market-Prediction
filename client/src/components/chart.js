@@ -38,14 +38,47 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
     return Math.floor(date.getTime() / 1000);
   };
 
+  // Helper function to map selectedInterval label to milliseconds
+  const intervalLabelToMs = (label) => {
+    if (!label) return null;
+    const l = String(label).trim().toLowerCase();
+    if (l === '1d' || l.includes('1 day') || l.includes('1day') || l.includes('day')) return 24 * 60 * 60 * 1000;
+    if (l === '1w' || l.includes('1 week') || l.includes('1week') || l.includes('week')) return 7 * 24 * 60 * 60 * 1000;
+    if (l === '1m' || l.includes('1 month') || l.includes('1month') || l.includes('month')) return 30 * 24 * 60 * 60 * 1000; // approx 30 days
+    if (l === '1y' || l.includes('1 year') || l.includes('1year') || l.includes('year')) return 365 * 24 * 60 * 60 * 1000; // approx 365 days
+    if (l === '5y' || l.includes('5 years') || l.includes('5years')) return 5 * 365 * 24 * 60 * 60 * 1000; // approx 5 years
+    // fallback: try parse numbers like '7d' or '30d'
+    const numMatch = l.match(/(\d+)\s*(d|day|w|week|m|month|y|year)/);
+    if (numMatch) {
+      const n = parseInt(numMatch[1], 10);
+      const unit = numMatch[2];
+      if (unit.startsWith('d')) return n * 24 * 60 * 60 * 1000;
+      if (unit.startsWith('w')) return n * 7 * 24 * 60 * 60 * 1000;
+      if (unit.startsWith('m')) return n * 30 * 24 * 60 * 60 * 1000;
+      if (unit.startsWith('y')) return n * 365 * 24 * 60 * 60 * 1000;
+    }
+    return null;
+  };
+
+  // Filter a dataset to only include the most recent intervalMs milliseconds (based on that dataset's own latest timestamp)
+  const filterDataByInterval = (data, intervalMs) => {
+    if (!Array.isArray(data) || data.length === 0 || !intervalMs) return data;
+    // timestamps are in seconds
+    const times = data.map(d => d.time).filter(t => typeof t === 'number' && !isNaN(t));
+    if (times.length === 0) return data;
+    const maxTimeSec = Math.max(...times);
+    const cutoffSec = maxTimeSec - Math.floor(intervalMs / 1000);
+    return data.filter(d => d.time >= cutoffSec);
+  };
+
   // Helper function to validate and sort data
   const validateAndSortData = React.useCallback((data, dataType = 'line') => {
     if (!Array.isArray(data)) return [];
-    
+
     const transformedData = data
       .map((item) => {
         const timestamp = dateToTimestamp(item.index);
-        
+
         if (dataType === 'candlestick') {
           return {
             time: timestamp,
@@ -68,7 +101,7 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
     // Remove duplicates and keep only unique timestamps
     const uniqueData = [];
     const seenTimes = new Set();
-    
+
     for (const item of transformedData) {
       if (!seenTimes.has(item.time)) {
         seenTimes.add(item.time);
@@ -96,10 +129,12 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
       try {
         const response = await fetch(`http://localhost:8080/get-stock/${selectedName}/${selectedInterval}`);
         const rawData = await response.json();
-        
+
         if (Array.isArray(rawData)) {
           const sortedData = validateAndSortData(rawData, 'candlestick');
-          setCandlestickData(sortedData);
+          const ms = intervalLabelToMs(selectedInterval);
+          const filtered = filterDataByInterval(sortedData, ms);
+          setCandlestickData(filtered);
         } else {
           console.error("Invalid candlestick data structure received:", rawData);
           setCandlestickData([]);
@@ -124,14 +159,17 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
           { url: `http://localhost:8080/get-prediction-BoxJenkins/${selectedName}`, setter: setLineDataBoxJenkins }
         ];
 
+        const ms = intervalLabelToMs(selectedInterval);
+
         const promises = endpoints.map(async ({ url, setter }) => {
           try {
             const response = await fetch(url);
             const rawData = await response.json();
-            
+
             if (Array.isArray(rawData)) {
               const sortedData = validateAndSortData(rawData, 'line');
-              setter(sortedData);
+              const filtered = filterDataByInterval(sortedData, ms);
+              setter(filtered);
             } else {
               console.error(`Invalid data structure from ${url}:`, rawData);
               setter([]);
@@ -149,7 +187,7 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
     };
 
     fetchPredictionData();
-  }, [selectedName, validateAndSortData]);
+  }, [selectedName, selectedInterval, validateAndSortData]);
 
   // Create chart
   useEffect(() => {
@@ -189,25 +227,25 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
       console.error("Error setting candlestick data:", error);
       console.log("Candlestick data sample:", candlestickData.slice(0, 5));
     }
-    
+
     // Create prediction series and store references
-    const arimaSeries = chartRef.current.addLineSeries({ 
-      color: 'orange', 
+    const arimaSeries = chartRef.current.addLineSeries({
+      color: 'orange',
       lineWidth: 2,
       title: 'ARIMA'
     });
-    const lstmSeries = chartRef.current.addLineSeries({ 
-      color: 'blue', 
+    const lstmSeries = chartRef.current.addLineSeries({
+      color: 'blue',
       lineWidth: 2,
       title: 'LSTM'
     });
-    const gcnSeries = chartRef.current.addLineSeries({ 
-      color: 'brown', 
+    const gcnSeries = chartRef.current.addLineSeries({
+      color: 'brown',
       lineWidth: 2,
       title: 'GCN'
     });
-    const boxjenkinsSeries = chartRef.current.addLineSeries({ 
-      color: 'purple', 
+    const boxjenkinsSeries = chartRef.current.addLineSeries({
+      color: 'purple',
       lineWidth: 2,
       title: 'Box-Jenkins'
     });
