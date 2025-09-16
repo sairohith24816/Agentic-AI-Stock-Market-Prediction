@@ -172,7 +172,7 @@ if __name__ == '__main__':
        
        collection = db[collection_name]
        current_date = datetime.now()
-       start_date = current_date - timedelta(days=700)  # Increased data range for better model training
+       start_date = current_date - timedelta(days=5*365)  # Increased data range for better model training
        query = {'index': {'$gte': start_date}}
        stock_data = list(collection.find(query))
        

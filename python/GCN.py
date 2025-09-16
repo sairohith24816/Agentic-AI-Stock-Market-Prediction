@@ -111,7 +111,7 @@ for collection_name in db.list_collection_names():
     
     collection = db[collection_name]
     current_date = datetime.now()
-    start_date = current_date - timedelta(days=700)
+    start_date = current_date - timedelta(days=5*365)
     stock_data = list(collection.find({'index': {'$gte': start_date}}))
     if len(stock_data) < 50:
         continue
