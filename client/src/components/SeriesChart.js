@@ -13,6 +13,57 @@ const SeriesChart = ({ selectedName, selectedInterval, visibilityState, onToggle
   // Store series references
   const seriesRefs = useRef({});
 
+  // Helper function to convert date to Unix timestamp
+  const dateToTimestamp = (dateString) => {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) {
+      console.warn('Invalid date string:', dateString);
+      return 0;
+    }
+    return Math.floor(date.getTime() / 1000);
+  };
+
+  // Helper function to validate and sort data
+  const validateAndSortData = React.useCallback((data, dataType = 'line') => {
+    if (!Array.isArray(data)) return [];
+    
+    const transformedData = data
+      .map((item) => {
+        const timestamp = dateToTimestamp(item.index);
+        
+        return {
+          time: timestamp,
+          value: typeof item.close === "number" ? item.close : 0
+        };
+      })
+      .filter(item => item.time > 0 && !isNaN(item.time)) // Remove invalid timestamps
+      .sort((a, b) => a.time - b.time); // Sort by timestamp ascending
+
+    // Remove duplicates and keep only unique timestamps
+    const uniqueData = [];
+    const seenTimes = new Set();
+    
+    for (const item of transformedData) {
+      if (!seenTimes.has(item.time)) {
+        seenTimes.add(item.time);
+        uniqueData.push(item);
+      }
+    }
+
+    // Debug: Log data statistics
+    console.log(`SeriesChart ${dataType} data processed:`, {
+      original: data.length,
+      filtered: transformedData.length,
+      unique: uniqueData.length,
+      timeRange: uniqueData.length > 0 ? {
+        start: new Date(uniqueData[0].time * 1000).toISOString(),
+        end: new Date(uniqueData[uniqueData.length - 1].time * 1000).toISOString()
+      } : null
+    });
+
+    return uniqueData;
+  }, []);
+
   const chartOptions = {
     layout: {
       textColor: "black",
@@ -22,130 +73,166 @@ const SeriesChart = ({ selectedName, selectedInterval, visibilityState, onToggle
     height: window.innerHeight - 100,
   };
 
+  // Fetch stock data (series)
   useEffect(() => {
-    const fetchData = async () => {
+    const fetchStockData = async () => {
       try {
-        const stockName = selectedName;
-        const interval = selectedInterval;
-
-        const response = await fetch(
-          `http://localhost:8080/get-stock/${stockName}/${interval}`
-        );
+        const response = await fetch(`http://localhost:8080/get-stock/${selectedName}/${selectedInterval}`);
         const rawData = await response.json();
-
-        const lineResponse = await fetch(`http://localhost:8080/get-prediction/${stockName}`);
-        const lineRawData = await lineResponse.json();
-
-        const lineResponseLSTM = await fetch(`http://localhost:8080/get-prediction-LSTM/${stockName}`);
-        const lineRawDataLSTM = await lineResponseLSTM.json();
-
-        const lineResponseGCN = await fetch(`http://localhost:8080/get-prediction-GCN/${stockName}`);
-        const lineRawDataLGCN = await lineResponseGCN.json();
-
-        const lineResponseBoxJenkins = await fetch(`http://localhost:8080/get-prediction-BoxJenkins/${stockName}`);
-        const lineRawDataBoxJenkins = await lineResponseBoxJenkins.json();
         
         if (Array.isArray(rawData)) {
-          const transformedData = rawData.map((item) => {
-            const value = typeof item.close === "number" ? item.close : 0;
-            const formattedDate = new Date(item.index).toISOString().split("T")[0];
-            return {
-              time: formattedDate,
-              value,
-            };
-          });
-          setSeriesData(transformedData);
-
-          if (Array.isArray(lineRawData)) {
-            const transformedLineData = lineRawData.map((item) => ({
-              time: new Date(item.index).toISOString().split("T")[0],
-              value: typeof item.close === "number" ? item.close : 0
-            }));
-            transformedLineData.sort((a, b) => new Date(a.time) - new Date(b.time));
-            setLineData(transformedLineData);
-          } else {
-            console.error("Invalid data structure received for line data:", lineRawData);
-          }
-
-          if (Array.isArray(lineRawDataLSTM)) {
-            const transformedLineData = lineRawDataLSTM.map((item) => ({
-              time: new Date(item.index).toISOString().split("T")[0],
-              value: typeof item.close === "number" ? item.close : 0
-            }));
-            setLineDataLSTM(transformedLineData);
-          } else {
-            console.error("Invalid data structure received for line data:", lineRawData);
-          }
-
-          if (Array.isArray(lineRawDataLGCN)) {
-            const transformedLineData = lineRawDataLGCN.map((item) => ({
-              time: new Date(item.index).toISOString().split("T")[0],
-              value: typeof item.close === "number" ? item.close : 0
-            }));
-            setLineDataGCN(transformedLineData);
-          } else {
-            console.error("Invalid data structure received for line data:", lineRawData);
-          }
-
-          if (Array.isArray(lineRawDataBoxJenkins)) {
-            const transformedLineData = lineRawDataBoxJenkins.map((item) => ({
-              time: new Date(item.index).toISOString().split("T")[0],
-              value: typeof item.close === "number" ? item.close : 0
-            }));
-            setLineDataBoxJenkins(transformedLineData);
-          } else {
-            console.error("Invalid data structure received for Box-Jenkins data:", lineRawDataBoxJenkins);
-          }
-
-
-
+          const sortedData = validateAndSortData(rawData, 'stock');
+          setSeriesData(sortedData);
         } else {
-          console.error("Invalid data structure received for series data:", rawData);
+          console.error("Invalid stock data structure received:", rawData);
+          setSeriesData([]);
         }
       } catch (error) {
-        console.error("Error fetching data:", error);
+        console.error("Error fetching stock data:", error);
+        setSeriesData([]);
       }
     };
-    fetchData();
-  }, [selectedName, selectedInterval]); 
 
+    fetchStockData();
+  }, [selectedName, selectedInterval, validateAndSortData]);
+
+  // Fetch prediction data
   useEffect(() => {
+    const fetchPredictionData = async () => {
+      try {
+        const endpoints = [
+          { url: `http://localhost:8080/get-prediction/${selectedName}`, setter: setLineData, name: 'ARIMA' },
+          { url: `http://localhost:8080/get-prediction-LSTM/${selectedName}`, setter: setLineDataLSTM, name: 'LSTM' },
+          { url: `http://localhost:8080/get-prediction-GCN/${selectedName}`, setter: setLineDataGCN, name: 'GCN' },
+          { url: `http://localhost:8080/get-prediction-BoxJenkins/${selectedName}`, setter: setLineDataBoxJenkins, name: 'Box-Jenkins' }
+        ];
+
+        const promises = endpoints.map(async ({ url, setter, name }) => {
+          try {
+            const response = await fetch(url);
+            const rawData = await response.json();
+            
+            if (Array.isArray(rawData)) {
+              const sortedData = validateAndSortData(rawData, name);
+              setter(sortedData);
+            } else {
+              console.error(`Invalid data structure from ${url}:`, rawData);
+              setter([]);
+            }
+          } catch (error) {
+            console.error(`Error fetching data from ${url}:`, error);
+            setter([]);
+          }
+        });
+
+        await Promise.all(promises);
+      } catch (error) {
+        console.error("Error in fetchPredictionData:", error);
+      }
+    };
+
+    fetchPredictionData();
+  }, [selectedName, validateAndSortData]); 
+
+  // Create chart
+  useEffect(() => {
+    if (seriesdata.length === 0) {
+      return;
+    }
+
+    // Clean up existing chart safely
+    if (chartRef.current) {
+      try {
+        chartRef.current.remove();
+      } catch (error) {
+        console.warn("Chart removal error (safe to ignore):", error);
+      }
+      chartRef.current = null;
+      seriesRefs.current = {};
+    }
+
     const chart = createChart(chartContainerRef.current, chartOptions);
     chartRef.current = chart;
 
     // Create all series and store references
-    const stockPriceSeries = chart.addLineSeries({ color: "green", lineWidth: 2 });
-    const arimaSeries = chart.addLineSeries({ color: 'orange', lineWidth: 3 });
-    const lstmSeries = chart.addLineSeries({ color: 'blue', lineWidth: 3 });
-    const gcnSeries = chart.addLineSeries({ color: 'brown', lineWidth: 3 });
-    const boxjenkinsSeries = chart.addLineSeries({ color: 'purple', lineWidth: 3 });
+    const stockPriceSeries = chart.addLineSeries({ 
+      color: "green", 
+      lineWidth: 2,
+      title: 'Stock Price'
+    });
+    const arimaSeries = chart.addLineSeries({ 
+      color: 'orange', 
+      lineWidth: 3,
+      title: 'ARIMA'
+    });
+    const lstmSeries = chart.addLineSeries({ 
+      color: 'blue', 
+      lineWidth: 3,
+      title: 'LSTM'
+    });
+    const gcnSeries = chart.addLineSeries({ 
+      color: 'brown', 
+      lineWidth: 3,
+      title: 'GCN'
+    });
+    const boxjenkinsSeries = chart.addLineSeries({ 
+      color: 'purple', 
+      lineWidth: 3,
+      title: 'Box-Jenkins'
+    });
 
     // Store series references (only for prediction lines, not stock price)
     seriesRefs.current = {
+      stockprice: stockPriceSeries,
       arima: arimaSeries,
       lstm: lstmSeries,
       gcn: gcnSeries,
       boxjenkins: boxjenkinsSeries
     };
 
-    // Set data for each series
-    stockPriceSeries.setData(seriesdata);
-    arimaSeries.setData(lineData);
-    lstmSeries.setData(lineDataLSTM);
-    gcnSeries.setData(lineDataGCN);
-    boxjenkinsSeries.setData(lineDataBoxJenkins);
+    // Set data for each series with error handling
+    const setSeriesData = (series, data, name) => {
+      if (data && data.length > 0) {
+        try {
+          series.setData(data);
+        } catch (error) {
+          console.error(`Error setting ${name} data:`, error);
+          console.log(`${name} data sample:`, data.slice(0, 5));
+        }
+      }
+    };
+
+    setSeriesData(stockPriceSeries, seriesdata, 'Stock Price');
+    setSeriesData(arimaSeries, lineData, 'ARIMA');
+    setSeriesData(lstmSeries, lineDataLSTM, 'LSTM');
+    setSeriesData(gcnSeries, lineDataGCN, 'GCN');
+    setSeriesData(boxjenkinsSeries, lineDataBoxJenkins, 'Box-Jenkins');
 
     chart.timeScale().fitContent();
 
     const handleResize = () => {
-      chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+      if (chartRef.current && chartContainerRef.current) {
+        try {
+          chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+        } catch (error) {
+          console.warn("Resize error (chart may be disposed):", error);
+        }
+      }
     };
 
     window.addEventListener("resize", handleResize);
 
     return () => {
       window.removeEventListener("resize", handleResize);
-      chart.remove();
+      if (chartRef.current) {
+        try {
+          chartRef.current.remove();
+        } catch (error) {
+          console.warn("Chart cleanup error (safe to ignore):", error);
+        }
+        chartRef.current = null;
+        seriesRefs.current = {};
+      }
     };
   }, [seriesdata, lineData, lineDataLSTM, lineDataGCN, lineDataBoxJenkins]);
 
@@ -153,14 +240,18 @@ const SeriesChart = ({ selectedName, selectedInterval, visibilityState, onToggle
   useEffect(() => {
     if (!chartRef.current || !seriesRefs.current) return;
 
-    Object.keys(visibilityState).forEach(key => {
-      const series = seriesRefs.current[key];
-      if (series) {
-        series.applyOptions({
-          visible: visibilityState[key]
-        });
-      }
-    });
+    try {
+      Object.keys(visibilityState).forEach(key => {
+        const series = seriesRefs.current[key];
+        if (series) {
+          series.applyOptions({
+            visible: visibilityState[key]
+          });
+        }
+      });
+    } catch (error) {
+      console.warn("Visibility update error (chart may be disposed):", error);
+    }
   }, [visibilityState]);
 
   return (

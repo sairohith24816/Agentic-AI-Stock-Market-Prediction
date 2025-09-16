@@ -13,180 +13,164 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
   // Store series references
   const seriesRefs = useRef({});
 
+  // Component cleanup on unmount
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        let stockName = selectedName;
-        let interval = selectedInterval;
+    return () => {
+      if (chartRef.current) {
+        try {
+          chartRef.current.remove();
+        } catch (error) {
+          console.warn("Component unmount cleanup error (safe to ignore):", error);
+        }
+        chartRef.current = null;
+        seriesRefs.current = {};
+      }
+    };
+  }, []);
 
-        const response = await fetch(`http://localhost:8080/get-stock/${stockName}/${interval}`);
-        const rawData = await response.json();
-        const lineResponse = await fetch(`http://localhost:8080/get-prediction/${stockName}`);
-        const lineRawData = await lineResponse.json();
-      
-        if (Array.isArray(rawData)) {
-          const transformedData = rawData.map((item) => ({
-            time: new Date(item.index).toISOString().split("T")[0],
+  // Helper function to convert date to Unix timestamp
+  const dateToTimestamp = (dateString) => {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) {
+      console.warn('Invalid date string:', dateString);
+      return 0;
+    }
+    return Math.floor(date.getTime() / 1000);
+  };
+
+  // Helper function to validate and sort data
+  const validateAndSortData = React.useCallback((data, dataType = 'line') => {
+    if (!Array.isArray(data)) return [];
+    
+    const transformedData = data
+      .map((item) => {
+        const timestamp = dateToTimestamp(item.index);
+        
+        if (dataType === 'candlestick') {
+          return {
+            time: timestamp,
             open: typeof item.open === "number" ? item.open : 0,
             high: typeof item.high === "number" ? item.high : 0,
             low: typeof item.low === "number" ? item.low : 0,
             close: typeof item.close === "number" ? item.close : 0
-          }));
-          setCandlestickData(transformedData);
-          
+          };
+        } else {
+          // Line data (predictions)
+          return {
+            time: timestamp,
+            value: typeof item.close === "number" ? item.close : 0
+          };
+        }
+      })
+      .filter(item => item.time > 0 && !isNaN(item.time)) // Remove invalid timestamps
+      .sort((a, b) => a.time - b.time); // Sort by timestamp ascending
 
-          if (Array.isArray(lineRawData)) {
-            const transformedData = lineRawData.map((item) => ({
-              time: new Date(item.index).toISOString().split("T")[0],
-              value: typeof item.close === "number" ? item.close : 0
-            }));
-            setLineData(transformedData);
-            //console.log(lineData)
-          
+    // Remove duplicates and keep only unique timestamps
+    const uniqueData = [];
+    const seenTimes = new Set();
+    
+    for (const item of transformedData) {
+      if (!seenTimes.has(item.time)) {
+        seenTimes.add(item.time);
+        uniqueData.push(item);
+      }
+    }
+
+    // Debug: Log data statistics
+    console.log(`${dataType} data processed:`, {
+      original: data.length,
+      filtered: transformedData.length,
+      unique: uniqueData.length,
+      timeRange: uniqueData.length > 0 ? {
+        start: new Date(uniqueData[0].time * 1000).toISOString(),
+        end: new Date(uniqueData[uniqueData.length - 1].time * 1000).toISOString()
+      } : null
+    });
+
+    return uniqueData;
+  }, []);
+
+  // Fetch stock data (candlestick)
+  useEffect(() => {
+    const fetchStockData = async () => {
+      try {
+        const response = await fetch(`http://localhost:8080/get-stock/${selectedName}/${selectedInterval}`);
+        const rawData = await response.json();
+        
+        if (Array.isArray(rawData)) {
+          const sortedData = validateAndSortData(rawData, 'candlestick');
+          setCandlestickData(sortedData);
         } else {
           console.error("Invalid candlestick data structure received:", rawData);
+          setCandlestickData([]);
         }
-
-    }
-  }
-      catch (error) {
-        console.error("Error fetching data:", error);
-      }
-    };
-
-    fetchData();
-  }, [selectedName, selectedInterval]);
-
-   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        let stockName = selectedName;
-        let interval = selectedInterval;
-
-        const response = await fetch(`http://localhost:8080/get-stock/${stockName}/${interval}`);
-        const rawData = await response.json();
-        
-      
-        if (Array.isArray(rawData)) {
-          const transformedData = rawData.map((item) => ({
-            time: new Date(item.index).toISOString().split("T")[0],
-            open: typeof item.open === "number" ? item.open : 0,
-            high: typeof item.high === "number" ? item.high : 0,
-            low: typeof item.low === "number" ? item.low : 0,
-            close: typeof item.close === "number" ? item.close : 0
-          }));
-          setCandlestickData(transformedData);
-          
-
-    }
-  }
-      catch (error) {
-        console.error("Error fetching data:", error);
-      }
-    };
-
-    fetchData();
-  }, [selectedName, selectedInterval]);
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        let stockName = selectedName;
-        let interval = selectedInterval;
-  
-        const lineResponse = await fetch(`http://localhost:8080/get-prediction/${stockName}`);
-        const lineRawData = await lineResponse.json();
-        lineRawData.sort((a, b) => a.index - b.index);
-
-        const lineResponseLSTM = await fetch(`http://localhost:8080/get-prediction-LSTM/${stockName}`);
-        const lineRawDataLSTM = await lineResponseLSTM.json();
-        lineRawDataLSTM.sort((a, b) => a.index - b.index);
-
-        const lineResponseGCN = await fetch(`http://localhost:8080/get-prediction-GCN/${stockName}`);
-        const lineRawDataGCN = await lineResponseGCN.json();
-        lineRawDataGCN.sort((a, b) => a.index - b.index);
-
-        const lineResponseBoxJenkins = await fetch(`http://localhost:8080/get-prediction-BoxJenkins/${stockName}`);
-        const lineRawDataBoxJenkins = await lineResponseBoxJenkins.json();
-        lineRawDataBoxJenkins.sort((a, b) => a.index - b.index);
-  
-        if (Array.isArray(lineRawData)) {
-          const transformedData = lineRawData.map((item) => ({
-            time: new Date(item.index).toISOString().split("T")[0],
-            value: typeof item.close === "number" ? item.close : 0
-          }));
-          
-          
-          transformedData.sort((a, b) => new Date(a.time) - new Date(b.time));
-          setLineData(transformedData);
-          
-        
-      } else {
-        console.error("Invalid Line data structure received:", lineRawData);
-      }
-
-      if (Array.isArray(lineRawDataLSTM)) {
-        const transformedData = lineRawDataLSTM.map((item) => ({
-          time: new Date(item.index).toISOString().split("T")[0],
-          value: typeof item.close === "number" ? item.close : 0
-        }));
-        
-        transformedData.sort((a, b) => new Date(a.time) - new Date(b.time));
-        setLineDataLSTM(transformedData);
-        
-      
-    } else {
-      console.error("Invalid Line data structure received:", lineRawDataLSTM);
-    }
-
-
-    if (Array.isArray(lineRawDataGCN)) {
-      const transformedData = lineRawDataGCN.map((item) => ({
-        time: new Date(item.index).toISOString().split("T")[0],
-        value: typeof item.close === "number" ? item.close : 0
-      }));
-      
-      transformedData.sort((a, b) => new Date(a.time) - new Date(b.time));
-      setLineDataGCN(transformedData);
-      
-    
-  } else {
-    console.error("Invalid Line data structure received:", lineRawDataGCN);
-  }
-
-  if (Array.isArray(lineRawDataBoxJenkins)) {
-    const transformedData = lineRawDataBoxJenkins.map((item) => ({
-      time: new Date(item.index).toISOString().split("T")[0],
-      value: typeof item.close === "number" ? item.close : 0
-    }));
-    
-    transformedData.sort((a, b) => new Date(a.time) - new Date(b.time));
-    setLineDataBoxJenkins(transformedData);
-    
-  } else {
-    console.error("Invalid Line data structure received:", lineRawDataBoxJenkins);
-  }
-  
       } catch (error) {
-        console.error("Error fetching data:", error);
+        console.error("Error fetching stock data:", error);
+        setCandlestickData([]);
       }
     };
-  
-    fetchData();
-  }, [selectedName, selectedInterval]);
 
+    fetchStockData();
+  }, [selectedName, selectedInterval, validateAndSortData]);
 
-  
-  
+  // Fetch prediction data
+  useEffect(() => {
+    const fetchPredictionData = async () => {
+      try {
+        const endpoints = [
+          { url: `http://localhost:8080/get-prediction/${selectedName}`, setter: setLineData },
+          { url: `http://localhost:8080/get-prediction-LSTM/${selectedName}`, setter: setLineDataLSTM },
+          { url: `http://localhost:8080/get-prediction-GCN/${selectedName}`, setter: setLineDataGCN },
+          { url: `http://localhost:8080/get-prediction-BoxJenkins/${selectedName}`, setter: setLineDataBoxJenkins }
+        ];
 
+        const promises = endpoints.map(async ({ url, setter }) => {
+          try {
+            const response = await fetch(url);
+            const rawData = await response.json();
+            
+            if (Array.isArray(rawData)) {
+              const sortedData = validateAndSortData(rawData, 'line');
+              setter(sortedData);
+            } else {
+              console.error(`Invalid data structure from ${url}:`, rawData);
+              setter([]);
+            }
+          } catch (error) {
+            console.error(`Error fetching data from ${url}:`, error);
+            setter([]);
+          }
+        });
+
+        await Promise.all(promises);
+      } catch (error) {
+        console.error("Error in fetchPredictionData:", error);
+      }
+    };
+
+    fetchPredictionData();
+  }, [selectedName, validateAndSortData]);
+
+  // Create chart
   useEffect(() => {
     if (candlestickData.length === 0) {
       return;
     }
 
+    // Clean up existing chart safely
+    if (chartRef.current) {
+      try {
+        chartRef.current.remove();
+      } catch (error) {
+        console.warn("Chart removal error (safe to ignore):", error);
+      }
+      chartRef.current = null;
+      seriesRefs.current = {};
+    }
+
     chartRef.current = createChart(chartContainerRef.current, {
-      width: chartContainerRef.current.clientWidth-50,
-      height: window.innerHeight -230,
+      width: chartContainerRef.current.clientWidth - 50,
+      height: window.innerHeight - 230,
     });
 
     const candlestickSeries = chartRef.current.addCandlestickSeries({
@@ -198,13 +182,35 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
       wickDownColor: "rgba(255, 0, 0, 1)",
     });
 
-    candlestickSeries.setData(candlestickData);
+    // Set candlestick data with error handling
+    try {
+      candlestickSeries.setData(candlestickData);
+    } catch (error) {
+      console.error("Error setting candlestick data:", error);
+      console.log("Candlestick data sample:", candlestickData.slice(0, 5));
+    }
     
     // Create prediction series and store references
-    const arimaSeries = chartRef.current.addLineSeries({ color: 'orange', lineWidth: 2 });
-    const lstmSeries = chartRef.current.addLineSeries({ color: 'blue', lineWidth: 2 });
-    const gcnSeries = chartRef.current.addLineSeries({ color: 'brown', lineWidth: 2 });
-    const boxjenkinsSeries = chartRef.current.addLineSeries({ color: 'purple', lineWidth: 2 });
+    const arimaSeries = chartRef.current.addLineSeries({ 
+      color: 'orange', 
+      lineWidth: 2,
+      title: 'ARIMA'
+    });
+    const lstmSeries = chartRef.current.addLineSeries({ 
+      color: 'blue', 
+      lineWidth: 2,
+      title: 'LSTM'
+    });
+    const gcnSeries = chartRef.current.addLineSeries({ 
+      color: 'brown', 
+      lineWidth: 2,
+      title: 'GCN'
+    });
+    const boxjenkinsSeries = chartRef.current.addLineSeries({ 
+      color: 'purple', 
+      lineWidth: 2,
+      title: 'Box-Jenkins'
+    });
 
     // Store series references
     seriesRefs.current = {
@@ -214,23 +220,48 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
       boxjenkins: boxjenkinsSeries
     };
 
-    // Set data for each series
-    arimaSeries.setData(lineData);
-    lstmSeries.setData(lineDataLSTM);
-    gcnSeries.setData(lineDataGCN);
-    boxjenkinsSeries.setData(lineDataBoxJenkins);
+    // Set data for each series with error handling
+    const setSeriesData = (series, data, name) => {
+      if (data && data.length > 0) {
+        try {
+          series.setData(data);
+        } catch (error) {
+          console.error(`Error setting ${name} data:`, error);
+          console.log(`${name} data sample:`, data.slice(0, 5));
+        }
+      }
+    };
+
+    setSeriesData(arimaSeries, lineData, 'ARIMA');
+    setSeriesData(lstmSeries, lineDataLSTM, 'LSTM');
+    setSeriesData(gcnSeries, lineDataGCN, 'GCN');
+    setSeriesData(boxjenkinsSeries, lineDataBoxJenkins, 'Box-Jenkins');
 
     const handleResize = () => {
-      chartRef.current.applyOptions({
-        width: chartContainerRef.current.clientWidth,
-      });
+      if (chartRef.current && chartContainerRef.current) {
+        try {
+          chartRef.current.applyOptions({
+            width: chartContainerRef.current.clientWidth - 50,
+          });
+        } catch (error) {
+          console.warn("Resize error (chart may be disposed):", error);
+        }
+      }
     };
 
     window.addEventListener("resize", handleResize);
 
     return () => {
       window.removeEventListener("resize", handleResize);
-      chartRef.current.remove();
+      if (chartRef.current) {
+        try {
+          chartRef.current.remove();
+        } catch (error) {
+          console.warn("Chart cleanup error (safe to ignore):", error);
+        }
+        chartRef.current = null;
+        seriesRefs.current = {};
+      }
     };
   }, [candlestickData, lineData, lineDataLSTM, lineDataGCN, lineDataBoxJenkins]);
 
@@ -238,14 +269,18 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
   useEffect(() => {
     if (!chartRef.current || !seriesRefs.current) return;
 
-    Object.keys(visibilityState).forEach(key => {
-      const series = seriesRefs.current[key];
-      if (series) {
-        series.applyOptions({
-          visible: visibilityState[key]
-        });
-      }
-    });
+    try {
+      Object.keys(visibilityState).forEach(key => {
+        const series = seriesRefs.current[key];
+        if (series) {
+          series.applyOptions({
+            visible: visibilityState[key]
+          });
+        }
+      });
+    } catch (error) {
+      console.warn("Visibility update error (chart may be disposed):", error);
+    }
   }, [visibilityState]);
 
   return (
