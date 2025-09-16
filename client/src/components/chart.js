@@ -116,6 +116,7 @@ const CandlestickChart = ({ selectedName, selectedInterval, visibilityState, onT
             value: typeof item.close === "number" ? item.close : 0
           }));
           
+          
           transformedData.sort((a, b) => new Date(a.time) - new Date(b.time));
           setLineData(transformedData);
           
